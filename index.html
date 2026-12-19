@@ -1,0 +1,1680 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+<title>SpeakFlow Kids - たのしく英語プレゼン練習</title>
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#F0F9FF',
+              100: '#E0F2FE',
+              500: '#0EA5E9',
+              600: '#0284C7',
+              700: '#0369A1'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <!-- Google Fonts (丸みがあって子どもに読みやすいフォント) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Fredoka', 'Zen Maru Gothic', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #FFFDF5;
+      background-image:
+        radial-gradient(#FDE68A 1.2px, transparent 1.2px),
+        radial-gradient(#BAE6FD 1.2px, #FFFDF5 1.2px);
+      background-size: 40px 40px;
+      background-position: 0 0, 20px 20px;
+    }
+
+    /* 単語ハイライト */
+    .word-token {
+      transition: background-color 0.08s ease, color 0.08s ease;
+      border-radius: 0.5rem;
+      padding: 0.06rem 0.16rem;
+      cursor: pointer;
+    }
+    .word-token:hover {
+      background-color: #E0F2FE;
+      text-decoration: underline;
+      text-decoration-color: #0EA5E9;
+      text-underline-offset: 3px;
+    }
+    .word-active {
+      background-color: #FDE047; /* ぱっと目立つおひさまイエロー */
+      color: #1E293B;
+      font-weight: 700;
+      box-shadow: 0 2px 0 #FACC15;
+    }
+    .word-tapped {
+      background-color: #FBCFE8;
+      color: #831843;
+      font-weight: 700;
+      box-shadow: 0 2px 0 #F472B6;
+    }
+    /* フレーズ単位のタップ＆日本語連動ハイライト */
+    .phrase-chunk {
+      border-radius: 0.55rem;
+      padding: 0.08rem 0.14rem;
+      cursor: pointer;
+      transition: background-color 0.12s ease, box-shadow 0.12s ease;
+    }
+    .phrase-chunk:hover {
+      background-color: #FFF7ED;
+    }
+    .phrase-active {
+      background-color: #FBCFE8 !important;
+      color: #831843;
+      box-shadow: 0 0 0 2px #F472B6;
+    }
+    .ja-highlight {
+      background-color: #FBCFE8;
+      color: #831843;
+      border-radius: 0.4rem;
+      padding: 0.05rem 0.2rem;
+      font-weight: 700;
+    }
+    .story-card {
+      transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+    }
+    .story-card-active {
+      background-color: #FFFFFF;
+      border-color: #38BDF8;
+      box-shadow: 0 6px 0 #BAE6FD, 0 12px 24px -8px rgba(14, 165, 233, 0.25);
+      transform: translateY(-2px);
+    }
+
+    /* ぷっくりボタン効果 */
+    .kid-btn {
+      transition: transform 0.1s ease, box-shadow 0.1s ease;
+    }
+    .kid-btn:active {
+      transform: translateY(2px);
+    }
+
+    /* スライダー */
+    input[type="range"] {
+      accent-color: #F97316;
+    }
+
+    /* 編集モーダルの行番号付きテキストエリア */
+    .line-editor {
+      display: flex;
+      border: 2px solid #BAE6FD;
+      border-radius: 1rem;
+      background-color: #F0F9FF;
+      overflow: hidden;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+    }
+    .line-editor:focus-within {
+      border-color: #38BDF8;
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25);
+      background-color: #FFFFFF;
+    }
+    .line-numbers {
+      width: 2.5rem;
+      padding: 0.75rem 0.5rem 0.75rem 0.25rem;
+      text-align: right;
+      font-size: 0.875rem;
+      line-height: 1.625;
+      color: #0284C7;
+      background-color: #E0F2FE;
+      border-right: 2px solid #BAE6FD;
+      user-select: none;
+      overflow: hidden;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+    .line-num-item {
+      line-height: 1.625;
+      display: block;
+    }
+    .line-editor textarea {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      background: transparent;
+      padding: 0.75rem;
+      font-size: 0.875rem;
+      line-height: 1.625;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow-x: hidden;
+      overflow-y: auto;
+      resize: vertical;
+    }
+    .line-editor textarea:focus {
+      outline: none;
+    }
+  </style>
+</head>
+<body class="text-slate-800 min-h-screen flex flex-col">
+
+  <!-- 音声再生用（非表示） -->
+  <audio id="audioPlayer" preload="auto"></audio>
+
+  <!-- ヘッダー -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b-2 border-amber-200">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white flex items-center justify-center shadow-[0_3px_0_#EA580C] text-xl">
+          🎤
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold tracking-tight text-slate-900 leading-none">
+            SpeakFlow <span class="text-orange-500">Kids</span>
+          </h1>
+          <p class="text-[11px] font-bold text-sky-600 mt-0.5 hidden sm:block">たのしく英語プレゼンれんしゅう！</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="openKeyBtn" type="button" class="kid-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold rounded-full border-2 border-slate-200 bg-white text-slate-700 hover:bg-slate-50 shadow-[0_2px_0_#CBD5E1] cursor-pointer" title="AI音声の設定">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2M17 6l3 3M15 8l2 2"/></svg>
+          <span id="keyBtnText">AIキー</span>
+        </button>
+        <button id="toggleJaBtn" type="button" class="kid-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold rounded-full border-2 border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 shadow-[0_2px_0_#BAE6FD] cursor-pointer">
+          <span id="toggleJaText">訳: 表示</span>
+        </button>
+        <button id="openModalBtn" type="button" class="kid-btn inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold rounded-full bg-amber-400 text-slate-900 hover:bg-amber-300 border-2 border-amber-500 shadow-[0_2px_0_#D97706] cursor-pointer">
+          <span>✏️</span>
+          <span>編集</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 通知トースト -->
+  <div id="toast" class="hidden fixed top-20 right-4 z-50 max-w-sm px-4 py-3 rounded-2xl bg-slate-900 text-white text-sm font-bold shadow-lg border-2 border-amber-300">
+    <span id="toastText">メッセージ</span>
+  </div>
+
+  <!-- メインコンテンツ -->
+  <main class="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 pt-5 pb-36 sm:pb-32 space-y-5">
+
+    <!-- スピーカー＆速度コントロール -->
+    <section class="bg-white rounded-3xl border-2 border-sky-200 shadow-[0_4px_0_#BAE6FD] p-4 sm:p-5 space-y-4">
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs sm:text-sm font-bold text-sky-700 flex items-center gap-1.5">
+            <span>🗣️</span>
+            <span>どの先生（こえ）とれんしゅうする？</span>
+          </h2>
+          <span class="text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full border border-emerald-200">自動ほぞんON</span>
+        </div>
+        <div id="voicePresetGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <!-- JSで生成 -->
+        </div>
+      </div>
+
+      <div class="pt-3 border-t-2 border-dashed border-sky-100">
+        <div class="flex items-center justify-between mb-1.5">
+          <label for="speedSlider" class="text-xs sm:text-sm font-bold text-orange-600 flex items-center gap-1.5">
+            <span>🐢</span>
+            <span>しゃべるスピード</span>
+            <span>🐇</span>
+          </label>
+          <span id="speedValue" class="text-sm font-bold text-orange-600 bg-orange-100 px-3 py-0.5 rounded-full tabular-nums border border-orange-200">1.00x</span>
+        </div>
+        <input id="speedSlider" type="range" min="0.6" max="1.4" step="0.05" value="1.0" class="w-full h-2.5 bg-amber-100 rounded-lg cursor-pointer" />
+        <div class="flex justify-between text-[11px] font-bold text-slate-400 mt-1 tabular-nums">
+          <span>0.60x (ゆっくり)</span>
+          <span>0.85x</span>
+          <span>1.00x (ふつう)</span>
+          <span>1.20x</span>
+          <span>1.40x (はやい)</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ガイドバー -->
+    <div class="flex flex-wrap items-center justify-between gap-2 px-1 text-xs sm:text-sm font-bold text-slate-600">
+      <p class="flex items-center gap-1.5">
+        <span>👆</span>
+        <span>1回タップ＝たんご、2回タップ＝フレーズ（日本語も光るよ！）</span>
+      </p>
+      <span id="progressBadge" class="font-bold text-sky-700 bg-sky-100 px-3 py-0.5 rounded-full tabular-nums border border-sky-200">1 / 4</span>
+    </div>
+
+    <!-- スクリプト一覧 -->
+    <section id="storyList" class="space-y-4" aria-label="プレゼン原稿一覧">
+      <!-- JSで生成 -->
+    </section>
+
+  </main>
+
+  <!-- 編集モーダル -->
+  <!-- AIキー設定モーダル -->
+  <div id="keyModal" class="hidden fixed inset-0 z-50 bg-sky-950/40 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-white rounded-3xl border-2 border-sky-200 shadow-xl p-5 sm:p-6">
+      <h2 class="text-lg font-bold text-slate-900">AI音声の設定</h2>
+      <p class="text-sm text-slate-600 mt-2 leading-relaxed">
+        先生の声（AI音声）には Gemini API キーが必要です。キーはこの端末のブラウザにだけ保存され、ページには書き込まれません。
+      </p>
+      <p class="text-sm mt-2">
+        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-sky-700 font-bold underline">Google AI Studio でキーを発行する</a>
+      </p>
+      <label for="apiKeyInput" class="block text-sm font-bold text-slate-700 mt-4">Gemini API キー</label>
+      <input id="apiKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="AIza..." class="mt-1.5 w-full rounded-xl border-2 border-slate-200 px-3 py-2.5 text-base focus:outline-none focus:border-sky-400">
+      <p id="keyStatus" class="text-xs text-slate-500 mt-2"></p>
+      <div class="flex flex-wrap justify-end gap-2 mt-5">
+        <button id="clearKeyBtn" type="button" class="kid-btn px-4 py-2 text-sm font-bold rounded-full border-2 border-rose-200 text-rose-600 bg-white hover:bg-rose-50 cursor-pointer">キーを消す</button>
+        <button id="closeKeyBtn" type="button" class="kid-btn px-4 py-2 text-sm font-bold rounded-full border-2 border-slate-200 text-slate-700 bg-white hover:bg-slate-50 cursor-pointer">閉じる</button>
+        <button id="saveKeyBtn" type="button" class="kid-btn px-4 py-2 text-sm font-bold rounded-full bg-sky-500 text-white border-2 border-sky-600 hover:bg-sky-400 cursor-pointer">保存して試す</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="editModal" class="hidden fixed inset-0 z-50 bg-sky-950/40 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 lg:p-6">
+    <div class="bg-white rounded-3xl border-2 border-sky-200 shadow-2xl w-full max-w-none lg:w-[96vw] max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 bg-sky-50 border-b-2 border-sky-100 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">✏️ プレゼン原稿の編集</h3>
+          <p class="text-xs font-medium text-slate-500 mt-0.5">1行に1文ずつ入力してね。ブラウザを更新してもそのまま残るよ。</p>
+        </div>
+        <button id="closeModalBtn" type="button" class="p-2 rounded-full text-slate-400 hover:bg-sky-100 hover:text-sky-700 cursor-pointer">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="text-[11px] text-slate-500">※ 日本語訳が空欄の行は、保存時にAIが自動で翻訳します</p>
+          <button id="restoreSampleBtn" type="button" class="text-xs font-medium text-brand-600 hover:underline cursor-pointer">
+            初期サンプルに戻す
+          </button>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label for="enTextarea" class="block text-xs font-semibold text-slate-700 mb-1.5">英文（1行1文）</label>
+            <div class="line-editor">
+              <div id="enLineNumbers" class="line-numbers" aria-hidden="true">1</div>
+              <textarea id="enTextarea" rows="12" wrap="soft"></textarea>
+            </div>
+          </div>
+          <div>
+            <label for="jaTextarea" class="block text-xs font-semibold text-slate-700 mb-1.5">日本語訳（1行1文・空欄は自動翻訳）</label>
+            <div class="line-editor">
+              <div id="jaLineNumbers" class="line-numbers" aria-hidden="true">1</div>
+              <textarea id="jaTextarea" rows="12" wrap="soft"></textarea>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 bg-amber-50/70 border-t-2 border-amber-100 flex items-center justify-end gap-2">
+        <button id="cancelModalBtn" type="button" class="kid-btn px-4 py-2 rounded-full text-sm font-bold text-slate-600 hover:bg-slate-200/70 transition cursor-pointer">
+          キャンセル
+        </button>
+        <button id="saveScriptBtn" type="button" class="kid-btn px-5 py-2 rounded-full text-sm font-bold bg-sky-500 text-white hover:bg-sky-400 border-2 border-sky-600 shadow-[0_3px_0_#0284C7] transition cursor-pointer inline-flex items-center gap-2">
+          <svg id="saveSpinner" class="w-4 h-4 animate-spin hidden" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+          </svg>
+          <span id="saveScriptLabel">反映して練習する</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 固定プレイヤーバー -->
+  <footer class="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t-2 border-sky-200 shadow-[0_-6px_20px_rgba(14,165,233,0.12)]">
+    <div class="max-w-4xl mx-auto px-2 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-4">
+      <div class="hidden sm:flex items-center gap-2 min-w-[130px]">
+        <span id="statusDot" class="w-3 h-3 rounded-full bg-slate-300"></span>
+        <span id="statusText" class="text-xs font-bold text-slate-600">待機中</span>
+      </div>
+
+      <div class="flex items-center justify-center gap-1.5 sm:gap-3 flex-1 min-w-0">
+        <button id="prevBtn" type="button" title="前の文へ (←)" class="kid-btn whitespace-nowrap shrink-0 px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-full text-[11px] sm:text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 border-2 border-slate-200 shadow-[0_2px_0_#CBD5E1] flex items-center gap-1 cursor-pointer">
+          <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+          <span class="hidden sm:inline">まえ</span>
+        </button>
+
+        <button id="replayBtn" type="button" title="この文をもう一度 (R)" class="kid-btn whitespace-nowrap shrink-0 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-full text-[11px] sm:text-xs font-bold text-pink-700 bg-pink-50 hover:bg-pink-100 border-2 border-pink-200 shadow-[0_2px_0_#F9A8D4] flex items-center gap-1 cursor-pointer">
+          <svg class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182" />
+          </svg>
+          <span>もういちど</span>
+        </button>
+
+        <button id="playPauseBtn" type="button" title="再生 / 一時停止 (Space)" class="kid-btn whitespace-nowrap shrink-0 px-4 sm:px-7 py-2.5 sm:py-3 rounded-full bg-gradient-to-b from-orange-400 to-orange-500 hover:from-orange-300 hover:to-orange-400 text-white font-bold border-2 border-orange-600 shadow-[0_4px_0_#C2410C] flex items-center gap-1.5 sm:gap-2 cursor-pointer">
+          <svg id="playIcon" class="w-4 h-4 sm:w-5 sm:h-5 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          <svg id="pauseIcon" class="w-4 h-4 sm:w-5 sm:h-5 shrink-0 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+          <svg id="loadingSpinner" class="w-4 h-4 sm:w-5 sm:h-5 shrink-0 animate-spin hidden" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+          </svg>
+          <span id="playPauseLabel" class="text-xs sm:text-sm whitespace-nowrap">再生</span>
+        </button>
+
+        <button id="nextBtn" type="button" title="次の文へ (→)" class="kid-btn whitespace-nowrap shrink-0 px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-full text-[11px] sm:text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 border-2 border-slate-200 shadow-[0_2px_0_#CBD5E1] flex items-center gap-1 cursor-pointer">
+          <span class="hidden sm:inline">つぎ</span>
+          <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+        </button>
+      </div>
+
+      <div class="hidden sm:flex items-center justify-end min-w-[130px] text-[11px] font-bold text-slate-400">
+        <span>Space: 再生 / R: もういちど</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // =========================================================================
+    // 1. プレゼンテーション向けに厳選した4人のAIスピーカー（Gemini TTS）
+    //    ※ 女性スピーカーのみ・抑揚強め〜劇・舞台レベルまで幅広く用意
+    // =========================================================================
+    const VOICE_PRESETS = [
+      {
+        id: 'zephyr',
+        label: '劇・舞台レベル（超オーバー）',
+        sub: '女性・演劇のように感情豊か',
+        voiceName: 'Zephyr',
+        stylePrompt: 'Perform this line like a dramatic stage actress in a theatrical play. Use hugely expressive, exaggerated pitch swings, vivid emotion, strong vocal dynamics, and dramatic pauses so the listener can feel every single word:'
+      },
+      {
+        id: 'leda',
+        label: '超エネルギッシュ・抑揚強め',
+        sub: '女性・躍動感と明るさ',
+        voiceName: 'Leda',
+        stylePrompt: 'Deliver this line with tremendous energy, bright enthusiasm, bold pitch variation, and lively emphasis as if captivating a live audience on a big stage:'
+      },
+      {
+        id: 'kore',
+        label: 'ドラマチック・説得力',
+        sub: '女性・強弱メリハリ重視',
+        voiceName: 'Kore',
+        stylePrompt: 'Deliver this line with strong emotional conviction and very clear, dynamic stress patterns like a passionate keynote speaker. Use noticeable rising-falling intonation and deliberate pauses on key words:'
+      },
+      {
+        id: 'aoede',
+        label: '表現豊か・温かみ',
+        sub: '女性・自然で抑揚しっかり',
+        voiceName: 'Aoede',
+        stylePrompt: 'Deliver this line in a warm, vivid, storytelling presentation style with rich natural rhythm, noticeable intonation curves, and clear emphasis on important phrases:'
+      }
+    ];
+
+    const STORAGE_KEY = 'speakflow_presentation_state_v2';
+
+    // =========================================================================
+    // 2. プレゼンテーション用サンプル原稿
+    // =========================================================================
+    const DEFAULT_PRESENTATION = [
+      {
+        en: "When I was in kindergarten, my teacher said, “You can find fossils under the building”.",
+        ja: "幼稚園のころ、先生が「建物の下で化石が見つかるよ」と言いました。"
+      },
+      {
+        en: "Then, I found a fossil of a sea shell there.",
+        ja: "そして、そこで貝殻の化石を見つけました。"
+      },
+      {
+        en: "I was very excited, and I still remember it vividly.",
+        ja: "とてもワクワクして、今でもはっきりと覚えています。"
+      },
+      {
+        en: "Here are special tools to dig fossils and stones.",
+        ja: "こちらが化石や石を掘るための特別な道具です。"
+      },
+      {
+        en: "a hammer, a bag, work gloves and goggles.",
+        ja: "ハンマー、袋、軍手、そしてゴーグルです。"
+      },
+      {
+        en: "I sometimes break stones with hammer to check inside.",
+        ja: "中を調べるために、ハンマーで石を割ることがあります。"
+      },
+      {
+        en: "I hit stones very hard.",
+        ja: "石をとても強くたたきます。"
+      },
+      {
+        en: "I use goggles to protect my eyes.",
+        ja: "目を守るためにゴーグルを使います。"
+      },
+      {
+        en: "You can usually find fossils in the ivory colored soil, which is powdery like chalk.",
+        ja: "化石はふつう、チョークのように粉っぽいアイボリー色の土の中で見つかります。"
+      },
+      {
+        en: "When I find it, I try hitting with a hammer first.",
+        ja: "それを見つけたら、まずハンマーでたたいてみます。"
+      },
+      {
+        en: "You could break the fossils inside if you hit them many times softly.",
+        ja: "弱く何度もたたくと、中の化石を壊してしまうことがあります。"
+      },
+      {
+        en: "So you have to be very careful.",
+        ja: "なので、とても気をつけなければいけません。"
+      },
+      {
+        en: "I like rough stones more than polished ones.",
+        ja: "私は磨かれた石よりも、ゴツゴツした原石のほうが好きです。"
+      },
+      {
+        en: "Today I would like to show you my treasures;",
+        ja: "今日は私の宝物をお見せしたいと思います。"
+      },
+      {
+        en: "petrified wood or KEIKABOKU, lapis lazuli, and granite or KAKOUGAN.",
+        ja: "珪化木（けいかぼく）、ラピスラズリ、そして花崗岩（かこうがん）です。"
+      },
+      {
+        en: "KEIKABOKU: This is petrified wood.",
+        ja: "珪化木：これは木の化石（珪化木）です。"
+      },
+      {
+        en: "It’s about 10cm long and it’s a wood fossil.",
+        ja: "長さは約10cmで、木の化石です。"
+      },
+      {
+        en: "I found it under the kindergarten building.",
+        ja: "幼稚園の建物の下で見つけました。"
+      },
+      {
+        en: "Ancient wood became a fossil after a long long time.",
+        ja: "太古の木が、とても長い年月をかけて化石になりました。"
+      },
+      {
+        en: "It still looks like wood and I think it’s great.",
+        ja: "今でも木のように見えて、すごいなと思います。"
+      },
+      {
+        en: "I was the only one who found it, so it’s a great treasure.",
+        ja: "見つけたのは私だけだったので、大切な宝物です。"
+      },
+      {
+        en: "lapis lazuli: Please look at this small stone.",
+        ja: "ラピスラズリ：この小さな石を見てください。"
+      },
+      {
+        en: "It’s about 2 cm. I found this in the river.",
+        ja: "大きさは約2cmです。これは川で見つけました。"
+      },
+      {
+        en: "One color is brown and you can see some golden particles.",
+        ja: "片方は茶色で、金色の粒が少し見えます。"
+      },
+      {
+        en: "Also, you can see dark blue particles on the other half.",
+        ja: "もう半分には、濃い青色の粒が見えます。"
+      },
+      {
+        en: "I learned this is lapis lazuli.",
+        ja: "これはラピスラズリだと知りました。"
+      },
+      {
+        en: "KAKOUGAN: Finally, these are granites.",
+        ja: "花崗岩：最後に、こちらが花崗岩です。"
+      },
+      {
+        en: "I found the biggest one on the mountain.",
+        ja: "一番大きなものは山で見つけました。"
+      },
+      {
+        en: "It looks like a rice ball with Goma-shio powder because there are black, gray and white particles inside.",
+        ja: "中に黒・灰色・白の粒が入っているので、ごま塩のおにぎりのように見えます。"
+      },
+      {
+        en: "It is also sparkling and I like it a lot.",
+        ja: "キラキラもしていて、とても気に入っています。"
+      },
+      {
+        en: "Fossils are great because they became stones keeping their original shapes such as sea-shells, leaves and wood.",
+        ja: "化石は、貝殻や葉っぱ、木などの元の形を残したまま石になっているところが素晴らしいです。"
+      },
+      {
+        en: "You CAN’T find fossils easily.",
+        ja: "化石は簡単には見つかりません。"
+      },
+      {
+        en: "So, I feel so excited when I finally find fossils.",
+        ja: "だからこそ、ついに化石を見つけたときはとてもワクワクします。"
+      },
+      {
+        en: "I hope to find T-REX fossils someday by myself!",
+        ja: "いつか自分の手でT-REX（ティラノサウルス）の化石を見つけたいです！"
+      }
+    ];
+
+    // =========================================================================
+    // 3. アプリケーション状態とlocalStorage永続化
+    // =========================================================================
+    const state = {
+      sentences: JSON.parse(JSON.stringify(DEFAULT_PRESENTATION)),
+      currentIndex: 0,
+      selectedPresetId: VOICE_PRESETS[0].id,
+      speed: 1.0,
+      showJa: true,
+      isPlaying: false,
+      isPaused: false,
+      isLoading: false,
+      usingFallback: false,
+      aiUnavailable: false, // AI音声が取得できない環境では即座にブラウザ音声で同期再生するフラグ
+      sessionId: 0,
+      audioCache: new Map(),
+      jaMatchCache: new Map(), // フレーズと日本語部分の対応キャッシュ
+      wordTokens: [],
+      rafId: null
+    };
+
+    function saveToStorage() {
+      try {
+        const data = {
+          sentences: state.sentences,
+          selectedPresetId: state.selectedPresetId,
+          speed: state.speed,
+          showJa: state.showJa
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      } catch (e) {
+        // ストレージ容量超過やプライベートモード時は無視
+      }
+    }
+
+    function loadFromStorage() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const data = JSON.parse(raw);
+        if (Array.isArray(data.sentences) && data.sentences.length > 0) {
+          state.sentences = data.sentences;
+        }
+        if (data.selectedPresetId && VOICE_PRESETS.some(p => p.id === data.selectedPresetId)) {
+          state.selectedPresetId = data.selectedPresetId;
+        }
+        if (typeof data.speed === 'number' && data.speed >= 0.6 && data.speed <= 1.4) {
+          state.speed = data.speed;
+        }
+        if (typeof data.showJa === 'boolean') {
+          state.showJa = data.showJa;
+        }
+      } catch (e) {
+        // 読み込み失敗時はデフォルトを使用
+      }
+    }
+
+    const audioEl = document.getElementById('audioPlayer');
+    const wordAudioEl = new Audio();
+    const synth = window.speechSynthesis;
+
+    // DOM要素の参照まとめ
+    const el = {
+      voicePresetGrid: document.getElementById('voicePresetGrid'),
+      speedSlider: document.getElementById('speedSlider'),
+      speedValue: document.getElementById('speedValue'),
+      progressBadge: document.getElementById('progressBadge'),
+      storyList: document.getElementById('storyList'),
+      toggleJaBtn: document.getElementById('toggleJaBtn'),
+      toggleJaText: document.getElementById('toggleJaText'),
+      openModalBtn: document.getElementById('openModalBtn'),
+      closeModalBtn: document.getElementById('closeModalBtn'),
+      cancelModalBtn: document.getElementById('cancelModalBtn'),
+      restoreSampleBtn: document.getElementById('restoreSampleBtn'),
+      saveScriptBtn: document.getElementById('saveScriptBtn'),
+      saveSpinner: document.getElementById('saveSpinner'),
+      saveScriptLabel: document.getElementById('saveScriptLabel'),
+      editModal: document.getElementById('editModal'),
+      enTextarea: document.getElementById('enTextarea'),
+      jaTextarea: document.getElementById('jaTextarea'),
+      enLineNumbers: document.getElementById('enLineNumbers'),
+      jaLineNumbers: document.getElementById('jaLineNumbers'),
+      prevBtn: document.getElementById('prevBtn'),
+      replayBtn: document.getElementById('replayBtn'),
+      playPauseBtn: document.getElementById('playPauseBtn'),
+      nextBtn: document.getElementById('nextBtn'),
+      playIcon: document.getElementById('playIcon'),
+      pauseIcon: document.getElementById('pauseIcon'),
+      loadingSpinner: document.getElementById('loadingSpinner'),
+      playPauseLabel: document.getElementById('playPauseLabel'),
+      statusDot: document.getElementById('statusDot'),
+      statusText: document.getElementById('statusText'),
+      toast: document.getElementById('toast'),
+      toastText: document.getElementById('toastText')
+    };
+
+    let toastTimer = null;
+    function showToast(msg, ms = 3000) {
+      if (!el.toast || !el.toastText) return;
+      el.toastText.textContent = msg;
+      el.toast.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.toast.classList.add('hidden');
+      }, ms);
+    }
+
+    function clearJaHighlights() {
+      document.querySelectorAll('.ja-text').forEach(p => {
+        if (p.dataset.original) {
+          p.textContent = p.dataset.original;
+        }
+      });
+    }
+
+    function applyJaHighlights(sIdx, matches) {
+      const card = document.getElementById(`card-${sIdx}`);
+      if (!card) return;
+      const jaP = card.querySelector('.ja-text');
+      if (!jaP || !jaP.dataset.original) return;
+      const original = jaP.dataset.original;
+      const escapeRegExp = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const uniqueMatches = [...new Set((matches || []).filter(Boolean))].sort((a, b) => b.length - a.length);
+      if (uniqueMatches.length === 0) return;
+      const pattern = new RegExp(`(${uniqueMatches.map(escapeRegExp).join('|')})`, 'g');
+      const parts = original.split(pattern);
+      jaP.innerHTML = '';
+      parts.forEach(part => {
+        if (uniqueMatches.includes(part)) {
+          const span = document.createElement('span');
+          span.className = 'ja-highlight';
+          span.textContent = part;
+          jaP.appendChild(span);
+        } else {
+          jaP.appendChild(document.createTextNode(part));
+        }
+      });
+    }
+
+    // =========================================================================
+    // 4. Gemini API 連携（日本語ハイライト抽出・音声合成・自動翻訳）
+    // =========================================================================
+    // APIキーはページに書かず、この端末のブラウザ（localStorage）にだけ保存する
+    const API_KEY_STORAGE = 'speakflow_gemini_api_key';
+    let apiKey = '';
+    try { apiKey = localStorage.getItem(API_KEY_STORAGE) || ''; } catch (e) {}
+
+    // 新しいモデルから順に試し、提供終了（404）なら次のモデルへ
+    const TTS_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-2.5-flash-preview-tts'];
+    const TEXT_MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'];
+    const workingModel = {};
+
+    class GeminiError extends Error {
+      constructor(message, status) { super(message); this.status = status; }
+    }
+
+    async function geminiGenerate(kind, models, body) {
+      if (!apiKey) throw new GeminiError('NO_KEY', 0);
+      const list = workingModel[kind] ? [workingModel[kind]] : models;
+      let lastErr = null;
+      for (const model of list) {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+            body: JSON.stringify(body)
+          }
+        );
+        if (res.ok) {
+          workingModel[kind] = model;
+          return res.json();
+        }
+        let msg = '';
+        try { msg = (await res.json())?.error?.message || ''; } catch (e) {}
+        lastErr = new GeminiError(msg || `HTTP ${res.status}`, res.status);
+        // モデルが見つからない・使えない場合だけ次のモデルを試す
+        if (res.status !== 404 && !(res.status === 400 && /model/i.test(msg) && !/key/i.test(msg))) break;
+      }
+      throw lastErr;
+    }
+
+    function geminiErrorText(err) {
+      if (!err) return 'AI音声を取得できませんでした';
+      if (err.message === 'NO_KEY') return 'AIキーが未設定です。右上の「AIキー」から設定してください';
+      if (err.status === 400 && /key/i.test(err.message)) return 'AIキーが正しくないようです。「AIキー」から確認してください';
+      if (err.status === 403) return 'AIキーにこの機能の権限がありません（' + err.message + '）';
+      if (err.status === 429) return '使用回数の上限に達しました。少し時間をおいて試してください';
+      if (err instanceof TypeError) return '通信できませんでした。ネット接続を確認してください';
+      return 'AI音声を取得できませんでした（' + err.message + '）';
+    }
+
+    function pcmToWavBlob(base64Pcm, sampleRate = 24000) {
+      const binaryString = atob(base64Pcm);
+      const len = binaryString.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binaryString.charCodeAt(i);
+      }
+      const buffer = new ArrayBuffer(44 + bytes.length);
+      const view = new DataView(buffer);
+      const writeString = (offset, str) => {
+        for (let i = 0; i < str.length; i++) {
+          view.setUint8(offset + i, str.charCodeAt(i));
+        }
+      };
+      writeString(0, 'RIFF');
+      view.setUint32(4, 36 + bytes.length, true);
+      writeString(8, 'WAVE');
+      writeString(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeString(36, 'data');
+      view.setUint32(40, bytes.length, true);
+      new Uint8Array(buffer, 44).set(bytes);
+      return new Blob([buffer], { type: 'audio/wav' });
+    }
+
+    async function findMatchingJaSegments(enSentence, phrase, jaSentence) {
+      const cacheKey = `${phrase}|||${jaSentence}`;
+      if (state.jaMatchCache.has(cacheKey)) {
+        return state.jaMatchCache.get(cacheKey);
+      }
+      if (!apiKey) return [];
+      try {
+        const data = await geminiGenerate('text', TEXT_MODELS, {
+              contents: [{
+                parts: [{
+                  text: `英文: "${enSentence}"\n日本語訳: "${jaSentence}"\n英語フレーズ: "${phrase}"\n\nこの英語フレーズに対応する日本語訳の中の文字列を、日本語訳に書かれている通りの完全一致で配列として返してください。離れた2箇所以上（例: "先生が" と "言いました。"）にも対応してください。`
+                }]
+              }],
+              generationConfig: {
+                responseMimeType: 'application/json',
+                responseSchema: {
+                  type: 'OBJECT',
+                  properties: {
+                    matches: { type: 'ARRAY', items: { type: 'STRING' } }
+                  }
+                }
+              }
+        });
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+        const parsed = JSON.parse(text);
+        const matches = Array.isArray(parsed.matches) ? parsed.matches.filter(Boolean) : [];
+        state.jaMatchCache.set(cacheKey, matches);
+        return matches;
+      } catch (e) {
+        return [];
+      }
+    }
+
+    async function getGeminiAudioUrl(text, presetId) {
+      const cacheKey = `${presetId}|||${text}`;
+      if (state.audioCache.has(cacheKey)) {
+        return state.audioCache.get(cacheKey);
+      }
+      const preset = VOICE_PRESETS.find(p => p.id === presetId) || VOICE_PRESETS[0];
+      const data = await geminiGenerate('tts', TTS_MODELS, {
+        contents: [{ parts: [{ text: `${preset.stylePrompt} "${text}"` }] }],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: preset.voiceName }
+            }
+          }
+        }
+      });
+      const inline = (data.candidates?.[0]?.content?.parts || []).find(p => p.inlineData)?.inlineData;
+      if (!inline?.data) throw new GeminiError('音声データが返ってきませんでした', 0);
+      // 新しいモデルはWAV（ヘッダ付き）、古いモデルは生PCMを返すので両対応
+      const head = atob(inline.data.slice(0, 8)).slice(0, 4);
+      const mime = inline.mimeType || '';
+      let wavBlob;
+      if (head === 'RIFF' || /wav/i.test(mime)) {
+        const bin = atob(inline.data);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        wavBlob = new Blob([bytes], { type: 'audio/wav' });
+      } else {
+        const rate = parseInt((mime.match(/rate=(\d+)/) || [])[1], 10) || 24000;
+        wavBlob = pcmToWavBlob(inline.data, rate);
+      }
+      const url = URL.createObjectURL(wavBlob);
+      state.audioCache.set(cacheKey, url);
+      return url;
+    }
+
+    async function translateMissingLines(lines) {
+      const data = await geminiGenerate('text', TEXT_MODELS, {
+            contents: [{
+              parts: [{
+                text: `次の英文を、子ども向けプレゼンテーションに合う自然な日本語に翻訳してください。入力と同じ件数の配列で返してください。\n${JSON.stringify(lines)}`
+              }]
+            }],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: 'OBJECT',
+                properties: {
+                  translations: { type: 'ARRAY', items: { type: 'STRING' } }
+                }
+              }
+            }
+      });
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+      const parsed = JSON.parse(text);
+      return Array.isArray(parsed.translations) ? parsed.translations : [];
+    }
+
+    /**
+     * スマホ（iOS Safari / Chrome）の音声再生制限をタップ直後に同期解除する
+     */
+    let speechUnlocked = false;
+    function unlockMobileAudio() {
+      try { audioEl.load(); } catch (e) {}
+      try { wordAudioEl.load(); } catch (e) {}
+      if (synth && !speechUnlocked) {
+        try {
+          const dummy = new SpeechSynthesisUtterance('');
+          dummy.volume = 0;
+          synth.speak(dummy);
+          speechUnlocked = true;
+        } catch (e) {}
+      }
+    }
+
+    // =========================================================================
+    // 5. テキスト分割とUIレンダリング
+    // =========================================================================
+    function tokenize(text) {
+      const tokens = [];
+      const regex = /\S+|\s+/g;
+      let match;
+      while ((match = regex.exec(text)) !== null) {
+        const val = match[0];
+        tokens.push({
+          text: val,
+          isWord: /\S/.test(val),
+          start: match.index,
+          end: match.index + val.length
+        });
+      }
+      return tokens;
+    }
+
+    /**
+     * フレーズタップ時の発音再生（ブラウザ標準音声＋スピード反映）＋対応する日本語訳ハイライト
+     * ※ 待ち時間ゼロ＆APIリクエスト節約＆スマホの自動再生ブロック回避
+     */
+    function playPhrase(sIdx, phraseText, chunkEl) {
+      const cleanPhrase = phraseText.trim();
+      if (!cleanPhrase) return;
+
+      // スマホ（iOS Safari / Chrome）の自動再生制限を解除するため、タップ直後にアンロック
+      unlockMobileAudio();
+
+      document.querySelectorAll('.phrase-active').forEach(n => n.classList.remove('phrase-active'));
+      clearJaHighlights();
+      chunkEl.classList.add('phrase-active');
+
+      if (state.isPlaying && !state.isPaused) {
+        if (state.usingFallback && synth) {
+          synth.cancel();
+        } else {
+          audioEl.pause();
+          stopHighlightSync();
+        }
+        state.isPaused = true;
+        updateControlsUI();
+      }
+
+      const item = state.sentences[sIdx];
+      // 日本語訳の対応箇所（複数箇所も可）を非同期でハイライト
+      if (item && item.ja && state.showJa) {
+        findMatchingJaSegments(item.en, cleanPhrase, item.ja)
+          .then(matches => {
+            if (matches.length > 0 && chunkEl.classList.contains('phrase-active')) {
+              applyJaHighlights(sIdx, matches);
+            }
+          })
+          .catch(() => {});
+      }
+
+      // フレーズ音声は通信（await）を挟まず即座にブラウザ標準音声で再生
+      wordAudioEl.pause();
+      playPhraseWithFallback(cleanPhrase, chunkEl);
+    }
+
+    function playPhraseWithFallback(cleanPhrase, chunkEl) {
+      if (!synth) return;
+      try {
+        synth.cancel();
+        const utt = new SpeechSynthesisUtterance(cleanPhrase);
+        utt.lang = 'en-US';
+        utt.rate = state.speed;
+        utt.onend = () => chunkEl.classList.remove('phrase-active');
+        synth.speak(utt);
+      } catch (e) {}
+    }
+
+    /**
+     * 単語1回タップ（クリック）時の発音再生（ブラウザ標準音声＋スピード反映）
+     */
+    function playSingleWord(wordText, wordEl) {
+      const cleanWord = wordText.replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/g, '');
+      if (!cleanWord) return;
+
+      unlockMobileAudio();
+
+      document.querySelectorAll('.phrase-active, .word-tapped').forEach(n => {
+        n.classList.remove('phrase-active', 'word-tapped');
+      });
+      clearJaHighlights();
+      wordEl.classList.add('word-tapped');
+
+      if (state.isPlaying && !state.isPaused) {
+        if (state.usingFallback && synth) {
+          synth.cancel();
+        } else {
+          audioEl.pause();
+          stopHighlightSync();
+        }
+        state.isPaused = true;
+        updateControlsUI();
+      }
+
+      wordAudioEl.pause();
+      if (!synth) return;
+      try {
+        synth.cancel();
+        const utt = new SpeechSynthesisUtterance(cleanWord);
+        utt.lang = 'en-US';
+        utt.rate = state.speed;
+        utt.onend = () => wordEl.classList.remove('word-tapped');
+        synth.speak(utt);
+      } catch (e) {}
+    }
+
+    /**
+     * トークン列をカンマ・接続詞・前置詞などを区切りに意味のまとまり（フレーズ）へ分割
+     */
+    function groupTokensIntoPhrases(tokens) {
+      const phrases = [];
+      let current = [];
+      const breakWords = new Set(['and', 'but', 'or', 'so', 'because', 'when', 'if', 'that', 'which', 'to', 'in', 'on', 'at', 'with', 'for', 'from', 'of']);
+
+      tokens.forEach((tok, idx) => {
+        if (tok.isWord) {
+          const lower = tok.text.toLowerCase().replace(/[^a-z]/g, '');
+          if (current.length >= 2 && breakWords.has(lower)) {
+            phrases.push(current);
+            current = [{ ...tok, idx }];
+          } else {
+            current.push({ ...tok, idx });
+          }
+          if (/[,.;:!?]$/.test(tok.text)) {
+            phrases.push(current);
+            current = [];
+          }
+        } else {
+          if (current.length > 0) {
+            current.push({ ...tok, idx });
+          } else if (phrases.length > 0) {
+            // 直前フレーズの末尾の空白はそのまま外に出す
+            phrases.push([{ ...tok, idx, isSpaceOnly: true }]);
+          }
+        }
+      });
+
+      if (current.length > 0) {
+        phrases.push(current);
+      }
+      return phrases;
+    }
+
+    function renderVoicePresets() {
+      el.voicePresetGrid.innerHTML = '';
+      VOICE_PRESETS.forEach(preset => {
+        const active = preset.id === state.selectedPresetId;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = [
+          'kid-btn text-left rounded-2xl border-2 px-3 py-2.5 cursor-pointer',
+          active
+            ? 'border-sky-500 bg-sky-100 text-sky-900 shadow-[0_3px_0_#38BDF8]'
+            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-white hover:border-sky-300 shadow-[0_2px_0_#E2E8F0]'
+        ].join(' ');
+        btn.innerHTML = `
+          <div class="text-xs font-bold leading-tight">${preset.label}</div>
+          <div class="text-[11px] font-medium ${active ? 'text-sky-700' : 'text-slate-400'} mt-0.5">${preset.sub}</div>
+        `;
+        btn.addEventListener('click', () => {
+          state.selectedPresetId = preset.id;
+          saveToStorage();
+          renderVoicePresets();
+          if (state.isPlaying) {
+            playSentence(state.currentIndex);
+          }
+        });
+        el.voicePresetGrid.appendChild(btn);
+      });
+    }
+
+    function renderStoryList() {
+      el.storyList.innerHTML = '';
+      state.wordTokens = [];
+
+      state.sentences.forEach((item, sIdx) => {
+        const tokens = tokenize(item.en);
+        state.wordTokens.push(tokens);
+        const isActive = sIdx === state.currentIndex;
+
+        const card = document.createElement('article');
+        card.id = `card-${sIdx}`;
+        card.className = [
+          'story-card rounded-3xl border-2 p-4 sm:p-5 cursor-pointer select-text',
+          isActive
+            ? 'story-card-active border-sky-400 bg-white'
+            : 'border-amber-200/80 bg-white/90 hover:bg-white hover:border-sky-300 shadow-[0_3px_0_#FDE68A]'
+        ].join(' ');
+
+        const top = document.createElement('div');
+        top.className = 'flex items-center justify-between mb-2';
+        top.innerHTML = `
+          <span class="text-xs font-bold px-2.5 py-0.5 rounded-full tabular-nums ${
+            isActive ? 'bg-sky-500 text-white' : 'bg-amber-100 text-amber-800'
+          }">${sIdx + 1}</span>
+          ${isActive && state.isPlaying && !state.isPaused
+            ? '<span class="inline-flex items-center gap-1 text-xs font-bold text-orange-500"><span class="w-2 h-2 rounded-full bg-orange-500 animate-pulse"></span>よんでいるよ！</span>'
+            : ''}
+        `;
+        card.appendChild(top);
+
+        const enP = document.createElement('p');
+        enP.className = 'text-lg sm:text-xl leading-relaxed text-slate-900 font-medium tracking-[-0.01em]';
+        const phrases = groupTokensIntoPhrases(tokens);
+        phrases.forEach((phraseTokens) => {
+          if (phraseTokens.length === 1 && phraseTokens[0].isSpaceOnly) {
+            enP.appendChild(document.createTextNode(phraseTokens[0].text));
+            return;
+          }
+          const phraseText = phraseTokens.map(t => t.text).join('').trim();
+          const chunkSpan = document.createElement('span');
+          chunkSpan.className = 'phrase-chunk';
+          chunkSpan.title = 'タップしてこのフレーズを再生';
+
+          phraseTokens.forEach((tok) => {
+            if (tok.isWord) {
+              const span = document.createElement('span');
+              span.textContent = tok.text;
+              span.id = `w-${sIdx}-${tok.idx}`;
+              span.className = 'word-token';
+              span.title = '1回タップで単語 / 2回タップでフレーズを再生';
+
+              // 1回タップ＝単語、2回タップ（ダブルタップ）＝フレーズを判定するタイマー
+              let tapTimer = null;
+              span.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                if (tapTimer !== null) {
+                  clearTimeout(tapTimer);
+                  tapTimer = null;
+                  playPhrase(sIdx, phraseText, chunkSpan);
+                } else {
+                  tapTimer = setTimeout(() => {
+                    tapTimer = null;
+                    playSingleWord(tok.text, span);
+                  }, 250);
+                }
+              });
+
+              chunkSpan.appendChild(span);
+            } else {
+              chunkSpan.appendChild(document.createTextNode(tok.text));
+            }
+          });
+
+          // 単語以外の余白部分をダブルタップしたときはフレーズ再生
+          chunkSpan.addEventListener('dblclick', (ev) => {
+            ev.stopPropagation();
+            playPhrase(sIdx, phraseText, chunkSpan);
+          });
+          enP.appendChild(chunkSpan);
+        });
+        card.appendChild(enP);
+
+        if (item.ja) {
+          const jaP = document.createElement('p');
+          jaP.className = `ja-text mt-2.5 pt-2.5 border-t border-slate-100 text-sm text-slate-600 leading-relaxed ${
+            state.showJa ? '' : 'hidden'
+          }`;
+          jaP.dataset.original = item.ja;
+          jaP.textContent = item.ja;
+          card.appendChild(jaP);
+        }
+
+        card.addEventListener('click', () => {
+          state.currentIndex = sIdx;
+          playSentence(sIdx);
+        });
+        el.storyList.appendChild(card);
+      });
+
+      updateControlsUI();
+    }
+
+    function clearWordHighlights() {
+      document.querySelectorAll('.word-active').forEach(n => n.classList.remove('word-active'));
+    }
+
+    function highlightWord(sIdx, tIdx) {
+      clearWordHighlights();
+      const target = document.getElementById(`w-${sIdx}-${tIdx}`);
+      if (target) target.classList.add('word-active');
+    }
+
+    function updateControlsUI() {
+      const total = state.sentences.length;
+      el.progressBadge.textContent = total ? `${state.currentIndex + 1} / ${total}` : '0 / 0';
+
+      el.playIcon.classList.add('hidden');
+      el.pauseIcon.classList.add('hidden');
+      el.loadingSpinner.classList.add('hidden');
+
+      if (state.isLoading) {
+        el.loadingSpinner.classList.remove('hidden');
+        el.playPauseLabel.textContent = '準備中...';
+        el.statusDot.className = 'w-2.5 h-2.5 rounded-full bg-brand-400 animate-pulse';
+        el.statusText.textContent = '音声を生成中...';
+      } else if (state.isPlaying && !state.isPaused) {
+        el.pauseIcon.classList.remove('hidden');
+        el.playPauseLabel.textContent = '一時停止';
+        el.statusDot.className = 'w-2.5 h-2.5 rounded-full bg-brand-500 animate-pulse';
+        el.statusText.textContent = `再生中 (${state.currentIndex + 1}/${total})`;
+      } else if (state.isPaused) {
+        el.playIcon.classList.remove('hidden');
+        el.playPauseLabel.textContent = '再開';
+        el.statusDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400';
+        el.statusText.textContent = '一時停止中';
+      } else {
+        el.playIcon.classList.remove('hidden');
+        el.playPauseLabel.textContent = '再生';
+        el.statusDot.className = 'w-2.5 h-2.5 rounded-full bg-slate-300';
+        el.statusText.textContent = '待機中';
+      }
+    }
+
+    // =========================================================================
+    // 6. 再生・停止・リアルタイムハイライト同期
+    // =========================================================================
+    function stopHighlightSync() {
+      if (state.rafId) {
+        cancelAnimationFrame(state.rafId);
+        state.rafId = null;
+      }
+    }
+
+    function startHighlightSync(sentenceIdx) {
+      stopHighlightSync();
+      const tokens = (state.wordTokens[sentenceIdx] || [])
+        .map((t, idx) => ({ ...t, idx }))
+        .filter(t => t.isWord);
+
+      if (!tokens.length) return;
+
+      const weights = tokens.map(t => {
+        const len = Math.max(2, t.text.length);
+        const pause = /[,;:]/.test(t.text) ? 2.5 : /[.!?]/.test(t.text) ? 3.5 : 0;
+        return len + pause;
+      });
+      const totalWeight = weights.reduce((a, b) => a + b, 0);
+
+      let lastIdx = -1;
+      const tick = () => {
+        if (!state.isPlaying || state.isPaused || state.usingFallback) return;
+        const duration = audioEl.duration;
+        if (duration && isFinite(duration) && duration > 0) {
+          const progress = Math.min(1, Math.max(0, audioEl.currentTime / duration));
+          const targetWeight = progress * totalWeight;
+          let acc = 0;
+          let active = tokens[tokens.length - 1].idx;
+          for (let i = 0; i < tokens.length; i++) {
+            acc += weights[i];
+            if (targetWeight <= acc) {
+              active = tokens[i].idx;
+              break;
+            }
+          }
+          if (active !== lastIdx) {
+            lastIdx = active;
+            highlightWord(sentenceIdx, active);
+          }
+        }
+        state.rafId = requestAnimationFrame(tick);
+      };
+      state.rafId = requestAnimationFrame(tick);
+    }
+
+    function stopAll() {
+      state.sessionId += 1;
+      stopHighlightSync();
+      clearWordHighlights();
+      audioEl.pause();
+      audioEl.currentTime = 0;
+      wordAudioEl.pause();
+      if (synth) {
+        try { synth.cancel(); } catch (e) {}
+      }
+      state.isPlaying = false;
+      state.isPaused = false;
+      state.isLoading = false;
+      renderStoryList();
+    }
+
+    async function playSentence(index) {
+      if (!state.sentences.length) return;
+      const safeIdx = Math.max(0, Math.min(index, state.sentences.length - 1));
+      state.sessionId += 1;
+      const mySession = state.sessionId;
+
+      // スマホの自動再生制限を解除
+      unlockMobileAudio();
+
+      stopHighlightSync();
+      clearWordHighlights();
+      audioEl.pause();
+      wordAudioEl.pause();
+      if (synth) {
+        try { synth.cancel(); } catch (e) {}
+      }
+
+      state.currentIndex = safeIdx;
+      state.isPlaying = true;
+      state.isPaused = false;
+      state.isLoading = true;
+      state.usingFallback = false;
+
+      // AIキー未設定なら設定画面を開く（先生の声はAI音声のみ）
+      if (!apiKey) {
+        state.isLoading = false;
+        state.isPlaying = false;
+        renderStoryList();
+        showToast(geminiErrorText(new GeminiError('NO_KEY', 0)));
+        openKeyModal();
+        return;
+      }
+
+      renderStoryList();
+      const activeCard = document.getElementById(`card-${safeIdx}`);
+      if (activeCard) activeCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+      const text = state.sentences[safeIdx].en;
+
+      try {
+        const url = await getGeminiAudioUrl(text, state.selectedPresetId);
+        if (mySession !== state.sessionId) return;
+
+        audioEl.src = url;
+        audioEl.preservesPitch = true;
+        audioEl.playbackRate = state.speed;
+
+        audioEl.onended = () => {
+          if (mySession !== state.sessionId) return;
+          stopHighlightSync();
+          clearWordHighlights();
+          state.isPlaying = false;
+          state.isPaused = false;
+          renderStoryList();
+        };
+
+        state.isLoading = false;
+        await audioEl.play();
+        if (mySession !== state.sessionId) return;
+
+        renderStoryList();
+        startHighlightSync(safeIdx);
+      } catch (err) {
+        if (mySession !== state.sessionId) return;
+        state.isLoading = false;
+        state.isPlaying = false;
+        state.isPaused = false;
+        renderStoryList();
+        showToast(geminiErrorText(err), 6000);
+        if (err?.message === 'NO_KEY' || (err?.status === 400 && /key/i.test(err.message))) openKeyModal();
+      }
+    }
+
+    function playWithFallback(safeIdx, mySession) {
+      if (!synth) {
+        state.isPlaying = false;
+        updateControlsUI();
+        return;
+      }
+      const text = state.sentences[safeIdx].en;
+      const utt = new SpeechSynthesisUtterance(text);
+      utt.lang = 'en-US';
+      utt.rate = state.speed;
+
+      utt.onboundary = (event) => {
+        if (mySession !== state.sessionId) return;
+        if (event.name === 'word' || typeof event.charIndex === 'number') {
+          const tokens = state.wordTokens[safeIdx] || [];
+          const found = tokens.findIndex(t => t.isWord && event.charIndex >= t.start && event.charIndex < t.end);
+          if (found !== -1) highlightWord(safeIdx, found);
+        }
+      };
+
+      utt.onend = () => {
+        if (mySession !== state.sessionId) return;
+        clearWordHighlights();
+        state.isPlaying = false;
+        state.isPaused = false;
+        renderStoryList();
+      };
+
+      renderStoryList();
+      synth.speak(utt);
+    }
+
+    // =========================================================================
+    // 7. イベントリスナー
+    // =========================================================================
+    el.playPauseBtn.addEventListener('click', () => {
+      if (state.isLoading) return;
+      if (!state.isPlaying) {
+        playSentence(state.currentIndex);
+      } else if (state.isPaused) {
+        state.isPaused = false;
+        if (state.usingFallback && synth) {
+          synth.resume();
+        } else {
+          audioEl.preservesPitch = true;
+          audioEl.playbackRate = state.speed;
+          audioEl.play();
+          startHighlightSync(state.currentIndex);
+        }
+        updateControlsUI();
+      } else {
+        state.isPaused = true;
+        if (state.usingFallback && synth) {
+          synth.pause();
+        } else {
+          audioEl.pause();
+          stopHighlightSync();
+        }
+        updateControlsUI();
+      }
+    });
+
+    el.replayBtn.addEventListener('click', () => {
+      playSentence(state.currentIndex);
+    });
+
+    el.prevBtn.addEventListener('click', () => {
+      const target = Math.max(0, state.currentIndex - 1);
+      if (state.isPlaying) {
+        playSentence(target);
+      } else {
+        state.currentIndex = target;
+        clearWordHighlights();
+        renderStoryList();
+        const card = document.getElementById(`card-${target}`);
+        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+
+    el.nextBtn.addEventListener('click', () => {
+      const target = Math.min(state.sentences.length - 1, state.currentIndex + 1);
+      if (state.isPlaying) {
+        playSentence(target);
+      } else {
+        state.currentIndex = target;
+        clearWordHighlights();
+        renderStoryList();
+        const card = document.getElementById(`card-${target}`);
+        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+
+    // スピード変更（リアルタイム反映）
+    el.speedSlider.addEventListener('input', (e) => {
+      const val = parseFloat(e.target.value);
+      state.speed = val;
+      el.speedValue.textContent = `${val.toFixed(2)}x`;
+      saveToStorage();
+
+      audioEl.preservesPitch = true;
+      audioEl.playbackRate = val;
+      wordAudioEl.preservesPitch = true;
+      wordAudioEl.playbackRate = val;
+    });
+
+    // 日本語訳トグル
+    el.toggleJaBtn.addEventListener('click', () => {
+      state.showJa = !state.showJa;
+      saveToStorage();
+      el.toggleJaText.textContent = state.showJa ? '訳: 表示' : '訳: 非表示';
+      document.querySelectorAll('.ja-text').forEach(n => n.classList.toggle('hidden', !state.showJa));
+    });
+
+    // 編集モーダル
+    // 折り返し表示に対応した行番号計算（ミラー要素で各論理行の表示高さを計測）
+    function updateLineNumbers(textarea, gutterEl) {
+      const lines = textarea.value.split('\n');
+      const style = window.getComputedStyle(textarea);
+      const innerWidth = textarea.clientWidth
+        - parseFloat(style.paddingLeft)
+        - parseFloat(style.paddingRight);
+
+      // 初回表示前など幅が0のときは通常の行番号のみ描画
+      if (innerWidth <= 0) {
+        gutterEl.innerHTML = lines.map((_, i) => `<span class="line-num-item">${i + 1}</span>`).join('');
+        return;
+      }
+
+      const mirror = document.createElement('div');
+      mirror.style.position = 'absolute';
+      mirror.style.visibility = 'hidden';
+      mirror.style.top = '-9999px';
+      mirror.style.left = '-9999px';
+      mirror.style.width = `${innerWidth}px`;
+      mirror.style.fontFamily = style.fontFamily;
+      mirror.style.fontSize = style.fontSize;
+      mirror.style.fontWeight = style.fontWeight;
+      mirror.style.lineHeight = style.lineHeight;
+      mirror.style.letterSpacing = style.letterSpacing;
+      mirror.style.whiteSpace = 'pre-wrap';
+      mirror.style.wordBreak = 'break-word';
+      mirror.style.overflowWrap = 'break-word';
+      mirror.style.boxSizing = 'content-box';
+      document.body.appendChild(mirror);
+
+      const frag = document.createDocumentFragment();
+      lines.forEach((line, idx) => {
+        mirror.textContent = line.length === 0 ? ' ' : line;
+        const height = mirror.getBoundingClientRect().height;
+        const numSpan = document.createElement('span');
+        numSpan.className = 'line-num-item';
+        numSpan.textContent = String(idx + 1);
+        numSpan.style.height = `${height}px`;
+        frag.appendChild(numSpan);
+      });
+
+      document.body.removeChild(mirror);
+      gutterEl.innerHTML = '';
+      gutterEl.appendChild(frag);
+      gutterEl.scrollTop = textarea.scrollTop;
+    }
+
+    function setupLineNumberSync(textarea, gutterEl) {
+      textarea.addEventListener('input', () => updateLineNumbers(textarea, gutterEl));
+      textarea.addEventListener('scroll', () => {
+        gutterEl.scrollTop = textarea.scrollTop;
+      });
+      if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(() => updateLineNumbers(textarea, gutterEl));
+        ro.observe(textarea);
+      }
+    }
+
+    setupLineNumberSync(el.enTextarea, el.enLineNumbers);
+    setupLineNumberSync(el.jaTextarea, el.jaLineNumbers);
+
+    function openModal() {
+      el.enTextarea.value = state.sentences.map(s => s.en).join('\n');
+      el.jaTextarea.value = state.sentences.map(s => s.ja || '').join('\n');
+      el.editModal.classList.remove('hidden');
+      requestAnimationFrame(() => {
+        updateLineNumbers(el.enTextarea, el.enLineNumbers);
+        updateLineNumbers(el.jaTextarea, el.jaLineNumbers);
+      });
+    }
+    function closeModal() {
+      el.editModal.classList.add('hidden');
+    }
+
+    el.openModalBtn.addEventListener('click', openModal);
+    el.closeModalBtn.addEventListener('click', closeModal);
+    el.cancelModalBtn.addEventListener('click', closeModal);
+    el.restoreSampleBtn.addEventListener('click', () => {
+      el.enTextarea.value = DEFAULT_PRESENTATION.map(s => s.en).join('\n');
+      el.jaTextarea.value = DEFAULT_PRESENTATION.map(s => s.ja).join('\n');
+      updateLineNumbers(el.enTextarea, el.enLineNumbers);
+      updateLineNumbers(el.jaTextarea, el.jaLineNumbers);
+    });
+
+    el.saveScriptBtn.addEventListener('click', async () => {
+      const enLines = el.enTextarea.value.split('\n').map(l => l.trim()).filter(Boolean);
+      const jaLines = el.jaTextarea.value.split('\n').map(l => l.trim());
+      if (enLines.length === 0) {
+        showToast('英文を1行以上入力してください');
+        return;
+      }
+
+      const missingIndices = [];
+      const missingTexts = [];
+      enLines.forEach((en, i) => {
+        if (!jaLines[i] || jaLines[i].trim() === '') {
+          missingIndices.push(i);
+          missingTexts.push(en);
+        }
+      });
+
+      if (missingTexts.length > 0) {
+        el.saveScriptBtn.disabled = true;
+        el.saveSpinner.classList.remove('hidden');
+        el.saveScriptLabel.textContent = '翻訳中...';
+        try {
+          const translated = await translateMissingLines(missingTexts);
+          missingIndices.forEach((origIdx, k) => {
+            jaLines[origIdx] = translated[k] || '';
+          });
+          showToast(`${missingTexts.length}文を自動で日本語訳しました`);
+        } catch (err) {
+          showToast('自動翻訳に失敗したため、空欄のまま保存しました');
+        } finally {
+          el.saveScriptBtn.disabled = false;
+          el.saveSpinner.classList.add('hidden');
+          el.saveScriptLabel.textContent = '反映して練習する';
+        }
+      } else {
+        showToast(`${enLines.length}文のプレゼン原稿を保存しました`);
+      }
+
+      stopAll();
+      state.sentences = enLines.map((en, i) => ({ en, ja: jaLines[i] || '' }));
+      state.currentIndex = 0;
+      saveToStorage();
+      renderStoryList();
+      closeModal();
+    });
+
+    // AIキー設定
+    const keyModal = document.getElementById('keyModal');
+    const apiKeyInput = document.getElementById('apiKeyInput');
+    const keyStatus = document.getElementById('keyStatus');
+    const keyBtnText = document.getElementById('keyBtnText');
+
+    function updateKeyButton() {
+      keyBtnText.textContent = apiKey ? 'AIキー設定済み' : 'AIキー';
+    }
+    function openKeyModal() {
+      apiKeyInput.value = apiKey;
+      keyStatus.textContent = apiKey ? 'キーは保存済みです。' : 'キーはまだ保存されていません。';
+      keyModal.classList.remove('hidden');
+      setTimeout(() => apiKeyInput.focus(), 50);
+    }
+    function closeKeyModal() {
+      keyModal.classList.add('hidden');
+    }
+    function clearAudioCache() {
+      state.audioCache.forEach(url => { try { URL.revokeObjectURL(url); } catch (e) {} });
+      state.audioCache.clear();
+      for (const k in workingModel) delete workingModel[k];
+    }
+
+    document.getElementById('openKeyBtn').addEventListener('click', openKeyModal);
+    document.getElementById('closeKeyBtn').addEventListener('click', closeKeyModal);
+    keyModal.addEventListener('click', (e) => { if (e.target === keyModal) closeKeyModal(); });
+
+    document.getElementById('clearKeyBtn').addEventListener('click', () => {
+      apiKey = '';
+      try { localStorage.removeItem(API_KEY_STORAGE); } catch (e) {}
+      apiKeyInput.value = '';
+      clearAudioCache();
+      updateKeyButton();
+      keyStatus.textContent = 'キーを消しました。';
+    });
+
+    document.getElementById('saveKeyBtn').addEventListener('click', async () => {
+      const val = apiKeyInput.value.trim();
+      if (!val) { keyStatus.textContent = 'キーを入力してください。'; return; }
+      apiKey = val;
+      try { localStorage.setItem(API_KEY_STORAGE, val); } catch (e) {}
+      clearAudioCache();
+      updateKeyButton();
+      keyStatus.textContent = '保存しました。AI音声を試しています…';
+      unlockMobileAudio();
+      try {
+        const url = await getGeminiAudioUrl('Hello! Let\'s practice together.', state.selectedPresetId);
+        audioEl.src = url;
+        audioEl.playbackRate = state.speed;
+        await audioEl.play();
+        keyStatus.textContent = 'AI音声が使えます（' + workingModel.tts + '）。';
+      } catch (err) {
+        keyStatus.textContent = geminiErrorText(err);
+      }
+    });
+
+    // キーボードショートカット
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !keyModal.classList.contains('hidden')) { closeKeyModal(); return; }
+      const tag = document.activeElement?.tagName;
+      if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        el.playPauseBtn.click();
+      } else if (e.code === 'ArrowRight') {
+        el.nextBtn.click();
+      } else if (e.code === 'ArrowLeft') {
+        el.prevBtn.click();
+      } else if (e.key.toLowerCase() === 'r') {
+        el.replayBtn.click();
+      }
+    });
+
+    // 初期化（localStorageから原稿・設定を復元）
+    window.addEventListener('DOMContentLoaded', () => {
+      loadFromStorage();
+      el.speedSlider.value = String(state.speed);
+      el.speedValue.textContent = `${state.speed.toFixed(2)}x`;
+      el.toggleJaText.textContent = state.showJa ? '訳: 表示' : '訳: 非表示';
+      renderVoicePresets();
+      renderStoryList();
+      updateKeyButton();
+    });
+  </script>
+</body>
+</html>
