@@ -712,6 +712,7 @@
     const TTS_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-2.5-flash-preview-tts'];
     const TEXT_MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'];
     const workingModel = {};
+    const workingAttempt = {};
 
     class GeminiError extends Error {
       constructor(message, status) { super(message); this.status = status; }
@@ -750,23 +751,40 @@
       const list = ordered.filter(m => !(modelCooldown[m] > now));
       let lastErr = null;
       let rate = null;
+      // body はそのまま送る中身、または model ごとの送り方リストを返す関数 model => [{ path, body }]
+      const attemptsFor = typeof body === 'function'
+        ? body
+        : (model) => [{ path: `models/${model}:generateContent`, body }];
+      modelLoop:
       for (const model of list) {
+        const allAttempts = attemptsFor(model);
+        // 前回うまくいった送り方を先に試す
+        const okIdx = workingAttempt[model];
+        const attempts = (okIdx != null && allAttempts[okIdx])
+          ? [allAttempts[okIdx], ...allAttempts.filter((_, i) => i !== okIdx)]
+          : allAttempts;
+        for (const attempt of attempts) {
         const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          `https://generativelanguage.googleapis.com/v1beta/${attempt.path}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-            body: JSON.stringify(body)
+            body: JSON.stringify(attempt.body)
           }
         );
         if (res.ok) {
           workingModel[kind] = model;
+          workingAttempt[model] = allAttempts.indexOf(attempt);
           return res.json();
         }
         let errObj = null;
         try { errObj = (await res.json())?.error || null; } catch (e) {}
         const msg = errObj?.message || '';
         lastErr = new GeminiError(msg || `HTTP ${res.status}`, res.status);
+        // キーの問題はどの送り方でも同じなので、すぐ止める
+        if (res.status === 403 || (res.status === 400 && /api key|api_key/i.test(msg))) break modelLoop;
+        // 送り方が合わない（400/404/500）なら、同じモデルで次の送り方を試す
+        if (res.status !== 429 && attempt !== attempts[attempts.length - 1]) continue;
         if (res.status === 429) {
           // 上限: このモデルを休ませて、別のモデル（別の無料枠）を試す
           const r = parseRateLimit(errObj);
@@ -779,15 +797,17 @@
           saveCooldown();
           if (workingModel[kind] === model) delete workingModel[kind];
           if (!rate || waitMs < rate.waitMs) rate = { waitMs, perDay: r.perDay };
-          continue;
+          continue modelLoop;
         }
-        if (res.status === 404 || (res.status === 400 && /model/i.test(msg) && !/key|system/i.test(msg))) {
+        if (res.status === 404) {
           // このキーでは使えないモデル: 長めに外して次へ
           modelCooldown[model] = Date.now() + 24 * 3600 * 1000;
           saveCooldown();
-          continue;
+          continue modelLoop;
         }
-        break;
+        // どの送り方もだめ（400/500など）: 次のモデルへ
+        continue modelLoop;
+        }
       }
       if (!lastErr) {
         // 全モデルが休み中
@@ -916,7 +936,35 @@
       }
     }
 
-    let styleSupported = null;
+    // 3.8世代向けの短い話し方指定（speech_metadata.style）
+    const TTS_STYLES = {
+      zephyr: 'theatrical stage actress, hugely expressive and dramatic, vivid emotion',
+      leda: 'high-energy and enthusiastic, bright and lively, bold emphasis',
+      kore: 'passionate keynote speaker, confident, clear dynamic emphasis',
+      aoede: 'warm storyteller, natural rhythm, clear emphasis on key phrases'
+    };
+
+    // 返事のどこに音声が入っていても見つける（generateContent と Interactions API の両対応）
+    function findAudioData(obj) {
+      let found = null;
+      const walk = (o, depth) => {
+        if (found || !o || typeof o !== 'object' || depth > 12) return;
+        if (o.inlineData?.data) { found = { data: o.inlineData.data, mimeType: o.inlineData.mimeType || '' }; return; }
+        if (o.inline_data?.data) { found = { data: o.inline_data.data, mimeType: o.inline_data.mime_type || '' }; return; }
+        const mime = o.mimeType || o.mime_type || '';
+        for (const k of ['data', 'audio', 'audio_data', 'audioData']) {
+          const v = o[k];
+          if (typeof v === 'string' && v.length > 200 && /^[A-Za-z0-9+/=_-]+$/.test(v.slice(0, 200))) {
+            found = { data: v.replace(/-/g, '+').replace(/_/g, '/'), mimeType: mime };
+            return;
+          }
+        }
+        for (const v of Object.values(o)) walk(v, depth + 1);
+      };
+      walk(obj, 0);
+      return found;
+    }
+
     async function getGeminiAudioUrl(text, presetId) {
       const cacheKey = `${presetId}|||${text}`;
       if (state.audioCache.has(cacheKey)) {
@@ -930,8 +978,9 @@
         return savedUrl;
       }
       const preset = VOICE_PRESETS.find(p => p.id === presetId) || VOICE_PRESETS[0];
-      // 話し方の指示は「システム指示」に分け、読ませる中身は英文だけにする
-      // （指示を英文と一緒に送ると、新しいモデルは指示まで声に出して読んでしまう）
+      // 3.8世代の音声モデルは text を「そのまま読む台本」として扱う。
+      // 話し方は Interactions API の speech_metadata.style で別に指定する（公式ドキュメントの形）
+      const style = TTS_STYLES[preset.id] || 'expressive and clear';
       const generationConfig = {
         responseModalities: ['AUDIO'],
         speechConfig: {
@@ -940,33 +989,40 @@
           }
         }
       };
-      const styleNote = preset.stylePrompt.replace(/:\s*$/, '.')
-        + ' Read aloud ONLY the user text, word for word. Do not read these instructions.';
-      let data;
-      if (styleSupported !== false) {
-        try {
-          data = await geminiGenerate('tts', TTS_MODELS, {
-            systemInstruction: { parts: [{ text: styleNote }] },
-            contents: [{ role: 'user', parts: [{ text }] }],
-            generationConfig
-          });
-          styleSupported = true;
-        } catch (err) {
-          // システム指示に対応していないモデルなら、英文だけで作り直す
-          if (err?.status === 400 && /system/i.test(err.message || '')) {
-            styleSupported = false;
-          } else {
-            throw err;
-          }
+      const data = await geminiGenerate('tts', TTS_MODELS, (model) => {
+        if (/^gemini-2\./.test(model)) {
+          // 旧モデルは「指示: "英文"」の形で話し方を理解できる
+          return [{
+            path: `models/${model}:generateContent`,
+            body: { contents: [{ parts: [{ text: `${preset.stylePrompt} "${text}"` }] }], generationConfig }
+          }];
         }
-      }
-      if (!data) {
-        data = await geminiGenerate('tts', TTS_MODELS, {
-          contents: [{ role: 'user', parts: [{ text }] }],
-          generationConfig
-        });
-      }
-      const inline = (data.candidates?.[0]?.content?.parts || []).find(p => p.inlineData)?.inlineData;
+        return [
+          {
+            // ① 公式の形: 話し方つき
+            path: 'interactions',
+            body: {
+              model,
+              input: [{
+                type: 'user_input',
+                content: [{
+                  type: 'text',
+                  text,
+                  annotations: [{ type: 'speech_metadata', style }]
+                }]
+              }],
+              response_format: { type: 'audio' },
+              generation_config: { speech_config: [{ voice: preset.voiceName }] }
+            }
+          },
+          {
+            // ② 予備: 話し方なしで英文だけ読む（声の種類は先生ごとに変わる）
+            path: `models/${model}:generateContent`,
+            body: { contents: [{ role: 'user', parts: [{ text }] }], generationConfig }
+          }
+        ];
+      });
+      const inline = findAudioData(data);
       if (!inline?.data) throw new GeminiError('音声データが返ってきませんでした', 0);
       // 新しいモデルはWAV（ヘッダ付き）、古いモデルは生PCMを返すので両対応
       const head = atob(inline.data.slice(0, 8)).slice(0, 4);
@@ -1796,7 +1852,9 @@
         audioEl.src = url;
         audioEl.playbackRate = state.speed;
         await audioEl.play();
-        keyStatus.textContent = 'AI音声が使えます（' + workingModel.tts + '）。';
+        const m = workingModel.tts;
+        const styled = /^gemini-2\./.test(m) || workingAttempt[m] === 0;
+        keyStatus.textContent = 'AI音声が使えます（' + m + (styled ? '・話し方の指定あり' : '・話し方の指定なし') + '）。';
       } catch (err) {
         keyStatus.textContent = geminiErrorText(err);
       }
