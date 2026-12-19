@@ -710,10 +710,39 @@
       constructor(message, status) { super(message); this.status = status; }
     }
 
+    // モデルごとの「休み時間」（上限に達したモデルは時間がたつまで使わない）。無料枠はモデルごとに別枠
+    const COOLDOWN_STORAGE = 'speakflow_model_cooldown';
+    let modelCooldown = {};
+    try { modelCooldown = JSON.parse(localStorage.getItem(COOLDOWN_STORAGE) || '{}') || {}; } catch (e) {}
+    function saveCooldown() {
+      try { localStorage.setItem(COOLDOWN_STORAGE, JSON.stringify(modelCooldown)); } catch (e) {}
+    }
+
+    function parseRateLimit(errObj) {
+      const details = Array.isArray(errObj?.details) ? errObj.details : [];
+      let retrySec = 0;
+      let perDay = false;
+      details.forEach(d => {
+        const t = d['@type'] || '';
+        if (/RetryInfo/.test(t) && d.retryDelay) retrySec = parseFloat(d.retryDelay) || 0;
+        if (/QuotaFailure/.test(t)) {
+          (d.violations || []).forEach(v => { if (/PerDay/i.test(v.quotaId || '')) perDay = true; });
+        }
+      });
+      if (/per ?day|daily/i.test(errObj?.message || '')) perDay = true;
+      return { retrySec, perDay };
+    }
+
     async function geminiGenerate(kind, models, body) {
       if (!apiKey) throw new GeminiError('NO_KEY', 0);
-      const list = workingModel[kind] ? [workingModel[kind]] : models;
+      const now = Date.now();
+      // 前回うまくいったモデルを先頭に、休み中のモデルは後回しではなく除外
+      const ordered = workingModel[kind]
+        ? [workingModel[kind], ...models.filter(m => m !== workingModel[kind])]
+        : models.slice();
+      const list = ordered.filter(m => !(modelCooldown[m] > now));
       let lastErr = null;
+      let rate = null;
       for (const model of list) {
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
@@ -727,13 +756,76 @@
           workingModel[kind] = model;
           return res.json();
         }
-        let msg = '';
-        try { msg = (await res.json())?.error?.message || ''; } catch (e) {}
+        let errObj = null;
+        try { errObj = (await res.json())?.error || null; } catch (e) {}
+        const msg = errObj?.message || '';
         lastErr = new GeminiError(msg || `HTTP ${res.status}`, res.status);
-        // モデルが見つからない・使えない場合だけ次のモデルを試す
-        if (res.status !== 404 && !(res.status === 400 && /model/i.test(msg) && !/key/i.test(msg))) break;
+        if (res.status === 429) {
+          // 上限: このモデルを休ませて、別のモデル（別の無料枠）を試す
+          const r = parseRateLimit(errObj);
+          // 1日の枠は太平洋時間の0時（UTC 8時ごろ）に回復
+          const nextReset = new Date();
+          nextReset.setUTCHours(8, 5, 0, 0);
+          if (nextReset.getTime() <= Date.now()) nextReset.setUTCDate(nextReset.getUTCDate() + 1);
+          const waitMs = r.perDay ? nextReset.getTime() - Date.now() : Math.max(r.retrySec, 20) * 1000;
+          modelCooldown[model] = Date.now() + waitMs;
+          saveCooldown();
+          if (workingModel[kind] === model) delete workingModel[kind];
+          if (!rate || waitMs < rate.waitMs) rate = { waitMs, perDay: r.perDay };
+          continue;
+        }
+        if (res.status === 404 || (res.status === 400 && /model/i.test(msg) && !/key/i.test(msg))) {
+          // このキーでは使えないモデル: 長めに外して次へ
+          modelCooldown[model] = Date.now() + 24 * 3600 * 1000;
+          saveCooldown();
+          continue;
+        }
+        break;
+      }
+      if (!lastErr) {
+        // 全モデルが休み中
+        const soonest = Math.min(...ordered.map(m => modelCooldown[m] || now));
+        lastErr = new GeminiError('ALL_COOLING', 429);
+        rate = { waitMs: Math.max(soonest - now, 1000), perDay: soonest - now > 3600 * 1000 };
+      }
+      if (lastErr.status === 429 && rate) {
+        lastErr.retrySec = Math.ceil(rate.waitMs / 1000);
+        lastErr.perDay = rate.perDay;
       }
       throw lastErr;
+    }
+
+    // 作ったAI音声を端末に保存（IndexedDB）。同じ文・同じ先生は二度とAPIを使わない
+    const AUDIO_DB = 'speakflow_audio_v1';
+    let audioDbPromise = null;
+    function openAudioDb() {
+      if (!audioDbPromise) {
+        audioDbPromise = new Promise((resolve) => {
+          try {
+            const req = indexedDB.open(AUDIO_DB, 1);
+            req.onupgradeneeded = () => req.result.createObjectStore('clips');
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => resolve(null);
+          } catch (e) { resolve(null); }
+        });
+      }
+      return audioDbPromise;
+    }
+    async function loadClip(key) {
+      const db = await openAudioDb();
+      if (!db) return null;
+      return new Promise((resolve) => {
+        try {
+          const req = db.transaction('clips', 'readonly').objectStore('clips').get(key);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        } catch (e) { resolve(null); }
+      });
+    }
+    async function saveClip(key, blob) {
+      const db = await openAudioDb();
+      if (!db) return;
+      try { db.transaction('clips', 'readwrite').objectStore('clips').put(blob, key); } catch (e) {}
     }
 
     function geminiErrorText(err) {
@@ -741,7 +833,12 @@
       if (err.message === 'NO_KEY') return 'AIキーが未設定です。右上の「AIキー」から設定してください';
       if (err.status === 400 && /key/i.test(err.message)) return 'AIキーが正しくないようです。「AIキー」から確認してください';
       if (err.status === 403) return 'AIキーにこの機能の権限がありません（' + err.message + '）';
-      if (err.status === 429) return '使用回数の上限に達しました。少し時間をおいて試してください';
+      if (err.status === 429) {
+        const s = err.retrySec || 0;
+        if (err.perDay) return '今日の無料枠を使い切りました。日本時間の夕方（17時ごろ）に回復します。一度聞いた文は保存済みなので、そのまま再生できます';
+        if (s >= 60) return `使用回数の上限に達しました。約${Math.ceil(s / 60)}分後にまた試してください`;
+        return `使用回数の上限に達しました。約${Math.max(s, 5)}秒後にまた試してください`;
+      }
       if (err instanceof TypeError) return '通信できませんでした。ネット接続を確認してください';
       return 'AI音声を取得できませんでした（' + err.message + '）';
     }
@@ -815,6 +912,13 @@
       if (state.audioCache.has(cacheKey)) {
         return state.audioCache.get(cacheKey);
       }
+      // 端末に保存済みならAPIを使わない
+      const saved = await loadClip(cacheKey);
+      if (saved) {
+        const savedUrl = URL.createObjectURL(saved);
+        state.audioCache.set(cacheKey, savedUrl);
+        return savedUrl;
+      }
       const preset = VOICE_PRESETS.find(p => p.id === presetId) || VOICE_PRESETS[0];
       const data = await geminiGenerate('tts', TTS_MODELS, {
         contents: [{ parts: [{ text: `${preset.stylePrompt} "${text}"` }] }],
@@ -842,6 +946,7 @@
         const rate = parseInt((mime.match(/rate=(\d+)/) || [])[1], 10) || 24000;
         wavBlob = pcmToWavBlob(inline.data, rate);
       }
+      saveClip(cacheKey, wavBlob);
       const url = URL.createObjectURL(wavBlob);
       state.audioCache.set(cacheKey, url);
       return url;
@@ -1631,6 +1736,7 @@
     document.getElementById('saveKeyBtn').addEventListener('click', async () => {
       const val = apiKeyInput.value.trim();
       if (!val) { keyStatus.textContent = 'キーを入力してください。'; return; }
+      if (val !== apiKey) { modelCooldown = {}; saveCooldown(); }
       apiKey = val;
       try { localStorage.setItem(API_KEY_STORAGE, val); } catch (e) {}
       clearAudioCache();
