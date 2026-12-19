@@ -40,6 +40,13 @@
     }
 
     /* 単語ハイライト */
+    .word-token, .phrase-chunk {
+      /* ダブルタップで画面が拡大されたり文字が選択されたりしないように */
+      touch-action: manipulation;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
     .word-token {
       transition: background-color 0.08s ease, color 0.08s ease;
       border-radius: 0.5rem;
@@ -774,7 +781,7 @@
           if (!rate || waitMs < rate.waitMs) rate = { waitMs, perDay: r.perDay };
           continue;
         }
-        if (res.status === 404 || (res.status === 400 && /model/i.test(msg) && !/key/i.test(msg))) {
+        if (res.status === 404 || (res.status === 400 && /model/i.test(msg) && !/key|system/i.test(msg))) {
           // このキーでは使えないモデル: 長めに外して次へ
           modelCooldown[model] = Date.now() + 24 * 3600 * 1000;
           saveCooldown();
@@ -796,7 +803,9 @@
     }
 
     // 作ったAI音声を端末に保存（IndexedDB）。同じ文・同じ先生は二度とAPIを使わない
-    const AUDIO_DB = 'speakflow_audio_v1';
+    // v1 は指示文まで読み上げた音声が入っているので捨てて v2 に作り直す
+    const AUDIO_DB = 'speakflow_audio_v2';
+    try { indexedDB.deleteDatabase('speakflow_audio_v1'); } catch (e) {}
     let audioDbPromise = null;
     function openAudioDb() {
       if (!audioDbPromise) {
@@ -907,6 +916,7 @@
       }
     }
 
+    let styleSupported = null;
     async function getGeminiAudioUrl(text, presetId) {
       const cacheKey = `${presetId}|||${text}`;
       if (state.audioCache.has(cacheKey)) {
@@ -920,17 +930,42 @@
         return savedUrl;
       }
       const preset = VOICE_PRESETS.find(p => p.id === presetId) || VOICE_PRESETS[0];
-      const data = await geminiGenerate('tts', TTS_MODELS, {
-        contents: [{ parts: [{ text: `${preset.stylePrompt} "${text}"` }] }],
-        generationConfig: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: preset.voiceName }
-            }
+      // 話し方の指示は「システム指示」に分け、読ませる中身は英文だけにする
+      // （指示を英文と一緒に送ると、新しいモデルは指示まで声に出して読んでしまう）
+      const generationConfig = {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: preset.voiceName }
           }
         }
-      });
+      };
+      const styleNote = preset.stylePrompt.replace(/:\s*$/, '.')
+        + ' Read aloud ONLY the user text, word for word. Do not read these instructions.';
+      let data;
+      if (styleSupported !== false) {
+        try {
+          data = await geminiGenerate('tts', TTS_MODELS, {
+            systemInstruction: { parts: [{ text: styleNote }] },
+            contents: [{ role: 'user', parts: [{ text }] }],
+            generationConfig
+          });
+          styleSupported = true;
+        } catch (err) {
+          // システム指示に対応していないモデルなら、英文だけで作り直す
+          if (err?.status === 400 && /system/i.test(err.message || '')) {
+            styleSupported = false;
+          } else {
+            throw err;
+          }
+        }
+      }
+      if (!data) {
+        data = await geminiGenerate('tts', TTS_MODELS, {
+          contents: [{ role: 'user', parts: [{ text }] }],
+          generationConfig
+        });
+      }
       const inline = (data.candidates?.[0]?.content?.parts || []).find(p => p.inlineData)?.inlineData;
       if (!inline?.data) throw new GeminiError('音声データが返ってきませんでした', 0);
       // 新しいモデルはWAV（ヘッダ付き）、古いモデルは生PCMを返すので両対応
@@ -977,18 +1012,48 @@
     /**
      * スマホ（iOS Safari / Chrome）の音声再生制限をタップ直後に同期解除する
      */
-    let speechUnlocked = false;
-    function unlockMobileAudio() {
-      try { audioEl.load(); } catch (e) {}
-      try { wordAudioEl.load(); } catch (e) {}
-      if (synth && !speechUnlocked) {
-        try {
-          const dummy = new SpeechSynthesisUtterance('');
-          dummy.volume = 0;
-          synth.speak(dummy);
-          speechUnlocked = true;
-        } catch (e) {}
-      }
+    // ※ iPhoneでは空の読み上げや再生中の音声のリセットが逆効果になるため、何もしない
+    function unlockMobileAudio() {}
+
+    // ブラウザ音声（単語・フレーズのタップ用）。英語の声を明示して選ぶ
+    let enVoice = null;
+    function pickEnglishVoice() {
+      if (!synth) return;
+      const voices = synth.getVoices() || [];
+      const en = voices.filter(v => /^en[-_]/i.test(v.lang));
+      enVoice = en.find(v => /en[-_]US/i.test(v.lang) && v.localService)
+        || en.find(v => /en[-_]US/i.test(v.lang))
+        || en[0] || null;
+    }
+    if (synth) {
+      pickEnglishVoice();
+      try { synth.addEventListener('voiceschanged', pickEnglishVoice); } catch (e) {}
+    }
+
+    let currentUtt = null;
+    // タップした瞬間（同じ処理の中）で呼ぶこと。iPhoneは指で触った直後の音しか鳴らさない
+    function speakBrowser(text, onEnd) {
+      if (!synth) return;
+      try {
+        if (synth.speaking || synth.pending) synth.cancel();
+        if (synth.paused) synth.resume();
+        const utt = new SpeechSynthesisUtterance(text);
+        utt.lang = 'en-US';
+        if (enVoice) utt.voice = enVoice;
+        utt.rate = state.speed;
+        let started = false;
+        currentUtt = utt;
+        utt.onstart = () => { started = true; };
+        utt.onend = () => { started = true; if (onEnd) onEnd(); };
+        utt.onerror = () => { if (onEnd) onEnd(); };
+        synth.speak(utt);
+        // Safariで止めた直後の読み上げが無視されることがあるため、始まらなければ一度だけやり直す
+        setTimeout(() => {
+          if (!started && currentUtt === utt && !synth.speaking && !synth.pending) {
+            try { synth.speak(utt); } catch (e) {}
+          }
+        }, 400);
+      } catch (e) {}
     }
 
     // =========================================================================
@@ -1054,15 +1119,7 @@
     }
 
     function playPhraseWithFallback(cleanPhrase, chunkEl) {
-      if (!synth) return;
-      try {
-        synth.cancel();
-        const utt = new SpeechSynthesisUtterance(cleanPhrase);
-        utt.lang = 'en-US';
-        utt.rate = state.speed;
-        utt.onend = () => chunkEl.classList.remove('phrase-active');
-        synth.speak(utt);
-      } catch (e) {}
+      speakBrowser(cleanPhrase, () => chunkEl.classList.remove('phrase-active'));
     }
 
     /**
@@ -1092,15 +1149,7 @@
       }
 
       wordAudioEl.pause();
-      if (!synth) return;
-      try {
-        synth.cancel();
-        const utt = new SpeechSynthesisUtterance(cleanWord);
-        utt.lang = 'en-US';
-        utt.rate = state.speed;
-        utt.onend = () => wordEl.classList.remove('word-tapped');
-        synth.speak(utt);
-      } catch (e) {}
+      speakBrowser(cleanWord, () => wordEl.classList.remove('word-tapped'));
     }
 
     /**
@@ -1219,19 +1268,18 @@
               span.className = 'word-token';
               span.title = '1回タップで単語 / 2回タップでフレーズを再生';
 
-              // 1回タップ＝単語、2回タップ（ダブルタップ）＝フレーズを判定するタイマー
-              let tapTimer = null;
+              // 1回タップ＝すぐ単語を読む。続けて2回目が来たら単語を止めてフレーズを読む
+              // （待ってから読むとiPhoneで音が鳴らないため、タップの瞬間に読み始める）
+              let lastTap = 0;
               span.addEventListener('click', (ev) => {
                 ev.stopPropagation();
-                if (tapTimer !== null) {
-                  clearTimeout(tapTimer);
-                  tapTimer = null;
+                const now = Date.now();
+                if (now - lastTap < 350) {
+                  lastTap = 0;
                   playPhrase(sIdx, phraseText, chunkSpan);
                 } else {
-                  tapTimer = setTimeout(() => {
-                    tapTimer = null;
-                    playSingleWord(tok.text, span);
-                  }, 250);
+                  lastTap = now;
+                  playSingleWord(tok.text, span);
                 }
               });
 
