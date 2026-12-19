@@ -1086,6 +1086,21 @@
       try { synth.addEventListener('voiceschanged', pickEnglishVoice); } catch (e) {}
     }
 
+    // 単語の1回タップを判定するまでの待ち時間（この間に2回目が来たらフレーズ）
+    const TAP_WAIT_MS = 300;
+    // iPhoneは最初の読み上げをタップの瞬間に行う必要があるため、最初のタップで一度だけ無音で読み上げる
+    let speechUnlocked = false;
+    function unlockSpeechOnce() {
+      if (speechUnlocked || !synth) return;
+      speechUnlocked = true;
+      try {
+        const u = new SpeechSynthesisUtterance(' ');
+        u.volume = 0;
+        u.lang = 'en-US';
+        synth.speak(u);
+      } catch (e) {}
+    }
+
     let currentUtt = null;
     // タップした瞬間（同じ処理の中）で呼ぶこと。iPhoneは指で触った直後の音しか鳴らさない
     function speakBrowser(text, onEnd) {
@@ -1324,18 +1339,21 @@
               span.className = 'word-token';
               span.title = '1回タップで単語 / 2回タップでフレーズを再生';
 
-              // 1回タップ＝すぐ単語を読む。続けて2回目が来たら単語を止めてフレーズを読む
-              // （待ってから読むとiPhoneで音が鳴らないため、タップの瞬間に読み始める）
-              let lastTap = 0;
+              // 1回タップ＝少し待って2回目が来なければ単語を読む。2回目が来たらフレーズだけを読む
+              // （iPhoneで待ってからでも鳴るよう、1回目のタップの瞬間に無音の読み上げで音声を有効にしておく）
+              let tapTimer = null;
               span.addEventListener('click', (ev) => {
                 ev.stopPropagation();
-                const now = Date.now();
-                if (now - lastTap < 350) {
-                  lastTap = 0;
+                if (tapTimer) {
+                  clearTimeout(tapTimer);
+                  tapTimer = null;
                   playPhrase(sIdx, phraseText, chunkSpan);
                 } else {
-                  lastTap = now;
-                  playSingleWord(tok.text, span);
+                  unlockSpeechOnce();
+                  tapTimer = setTimeout(() => {
+                    tapTimer = null;
+                    playSingleWord(tok.text, span);
+                  }, TAP_WAIT_MS);
                 }
               });
 
@@ -1348,6 +1366,7 @@
           // 単語以外の余白部分をダブルタップしたときはフレーズ再生
           chunkSpan.addEventListener('dblclick', (ev) => {
             ev.stopPropagation();
+            if (ev.target.closest && ev.target.closest('.word-token')) return; // 単語のダブルタップは上で処理済み
             playPhrase(sIdx, phraseText, chunkSpan);
           });
           enP.appendChild(chunkSpan);
